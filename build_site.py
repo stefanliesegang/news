@@ -2,8 +2,8 @@
 """Baut die komplette Website aus news/*.md nach _site/.
 
 Die Tagesdateien bleiben unverändert, die URLs auch (news/<Dateiname>.html).
-Eine redaktionelle Schlagzeile steht optional in headlines.json ("JJJJ-MM-TT": "...");
-ohne Eintrag entsteht sie aus den auffälligsten Themen des Tages.
+Schlagzeile: Eintrag in headlines.json ("JJJJ-MM-TT": "..."), sonst die "# Überschrift"
+der Tagesdatei, sofern sie nicht nur "KI-News - Datum" lautet, sonst die Themen des Tages.
 """
 import datetime as dt, html, json, math, os, re, shutil
 from collections import Counter
@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 import markdown
 
-BASE = os.environ.get("SITE_URL", "https://stefanliesegang.github.io/news/")
+BASE = (os.environ.get("SITE_URL") or "https://stefanliesegang.github.io/news").rstrip("/") + "/"
 NAME = "KI-News"
 CLAIM = "KI in Industrie, Modellen und Automotive"
 OUT = Path(os.environ.get("OUT", "_site"))
@@ -72,10 +72,13 @@ def load():
         if not m:
             continue
         raw = p.read_text(encoding="utf-8")
+        h1 = re.search(r"\A\s*# +(.*)", raw)
+        h1 = plain(h1[1]) if h1 else ""
         body = re.sub(r"\A\s*# .*\n", "", raw, count=1)
         parts = re.split(r"^## +(.*)$", body, flags=re.M)
         secs = [("", parts[0])] + list(zip(parts[1::2], parts[2::2]))
-        d = {"date": dt.date.fromisoformat(m[0]), "stem": p.stem, "secs": secs, "desks": {}, "trend": "", "intro": ""}
+        d = {"date": dt.date.fromisoformat(m[0]), "stem": p.stem, "secs": secs, "desks": {}, "trend": "", "intro": "",
+             "h1": "" if re.match(r"KI-(News|Nachrichten|Tages)", h1) else h1}
         for h, t in secs:
             k = desk(h)
             if k in DESK:
@@ -103,7 +106,7 @@ def titles(days):
                       key=lambda k: -(1 + math.log(d["hits"][k])) * math.log(1.15 * len(days) / df[k]))[:3]
         d["long"] = f"{d['date'].day}. {MON[d['date'].month-1]} {d['date'].year}"
         auto = (", ".join(rank[:-1]) + " und " + rank[-1]) if len(rank) > 1 else "".join(rank) or "Tagesüberblick"
-        d["title"] = manual.get(d["date"].isoformat()) or auto + (" (Update)" if "Update" in d["stem"] else "")
+        d["title"] = manual.get(d["date"].isoformat()) or d["h1"] or auto + (" (Update)" if "Update" in d["stem"] else "")
         d["desc"] = cut(d["intro"] or d["trend"], 155)
         d["url"] = "news/" + quote(d["stem"]) + ".html"
         d["topics"] = [k for k, v in d["hits"].items() if v]
